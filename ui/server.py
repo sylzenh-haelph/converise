@@ -157,6 +157,9 @@ h1{font-size:2rem;line-height:1.15}
 .dotted-i .d2{background:#d97757;box-shadow:0 0 6px rgba(217,119,87,.6)}
 .dotted-i .d1{left:.02em;background:#10a37f;box-shadow:0 0 6px rgba(16,163,127,.6)}
 .dotted-i .d2{left:.2em;background:#d97757;box-shadow:0 0 6px rgba(217,119,87,.6)}
+.toast{position:fixed;left:12px;right:12px;bottom:84px;z-index:9;background:#1e2330;color:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 40px 12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:none;font-size:16px}
+.toast-x{position:absolute;top:4px;right:6px;background:none!important;border:none;color:#fff;font-size:22px;line-height:1;padding:4px 8px;width:auto}
+.endmark{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.9);border-radius:2px;z-index:2}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
 
@@ -215,6 +218,30 @@ trackScroll();
   }
   saveState();
 })();
+function askStop(btn){
+  if(btn.getAttribute('data-ask')==='1'){btn.removeAttribute('data-ask');return true;}
+  btn.setAttribute('data-ask','1');
+  btn.textContent='Ya, berhenti';
+  var t=document.getElementById('stoptoast');
+  if(!t){
+    t=document.createElement('div');
+    t.id='stoptoast';
+    t.className='toast';
+    document.body.appendChild(t);
+  }
+  t.innerHTML='<span>Yakin mau berhenti job ini?</span><button type="button" class="toast-x" aria-label="tutup">×</button>';
+  t.querySelector('.toast-x').onclick=function(){cancelStop(btn);};
+  t.style.display='block';
+  clearTimeout(window.stopTimer);
+  window.stopTimer=setTimeout(function(){cancelStop(btn);},6000);
+  return false;
+}
+function cancelStop(btn){
+  btn.removeAttribute('data-ask');
+  btn.textContent='Berhenti';
+  var t=document.getElementById('stoptoast');
+  if(t){t.style.display='none';}
+}
 function toStop(){
   var b=document.getElementById('stop-btn');
   if(!b){return;}
@@ -962,8 +989,7 @@ def start_job(input_path, numbers, fmt, glossary_name, mode, out_name="", worker
         _new_project.mkdir(parents=True, exist_ok=True)
         (_new_project / "config.json").write_text(json.dumps({"max_chunk_tokens": 2000}), encoding="utf-8")
     remember_source(input_path)
-    if mode == "translate":
-        save_selection(project_for(input_path), numbers)
+    save_selection(project_for(input_path), numbers)
     JOB_MODE.write_text(mode, encoding="utf-8")
     send_notice(f"{mode_label(mode)} berjalan", novel_title(input_path.stem) or input_path.stem, ongoing=True)
     cmd = build_command(input_path, numbers, fmt, glossary_name, mode, stamp, name, workers)
@@ -1109,7 +1135,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
         rows = (read_chapters(project_for(current)) or preview_chapters_safe(current, project_for(current))) if current else []
     running = job_running()
     job_mode = JOB_MODE.read_text(encoding="utf-8").strip() if JOB_MODE.exists() else ""
-    selection = load_selection(project_for(current)) if (current and running and job_mode == "translate") else None
+    selection = load_selection(project_for(current)) if (current and running and job_mode in MODES) else None
     exports = files()
 
     book_title = (novel_title_for(current) or stem) if current else ""
@@ -1167,6 +1193,15 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
         for f in FORMATS
     )
 
+    endmark = ""
+    if running and rows and totals and selection is not None:
+        chosen = {r["id"] for r in rows} if selection == "all" else selection
+        grand = sum(totals.get(r["id"], r["total"]) for r in rows)
+        if grand:
+            chosen_total = sum(totals.get(r["id"], r["total"]) for r in rows if r["id"] in chosen)
+            others_done = sum(r["done"] for r in rows if r["id"] not in chosen)
+            end_pct = min(100, round(100 * (others_done + chosen_total) / grand))
+            endmark = f"<div class='endmark' style='left:{end_pct}%' title='Batas proses kali ini'></div>"
     summary = progress_summary(rows, totals)
     spinner = "<span class='spin'></span>" if running else ""
     scan_state = scan_progress(project_for(current)) if (running and job_mode == "scan" and current) else None
@@ -1180,7 +1215,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
         )
         progress_block = (
             f"<section class='{run_class}'><h3>Progres</h3>"
-            f"<div class='bar'><div class='fill' id='pfill' style='width:{summary['percent']}%'></div><div class='shine'></div></div>"
+            f"<div class='bar'><div class='fill' id='pfill' style='width:{summary['percent']}%'></div><div class='shine'></div>{endmark}</div>"
             f"<p class='muted'><span id='pnum' data-key='{html.escape(stem)}-translate' data-unit='chunk' data-done='{summary['done']}' data-total='{summary['total']}'>{summary['done']}/{summary['total']} chunk ({summary['percent']}%)</span> "
             f"&middot; {summary['finished']}/{summary['chapters']} chapter selesai</p>"
             f"{chunk_hint(rows, running, project_for(current) if current else Path('.'))}</section>"
@@ -1202,7 +1237,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
     lock_cls = " locked" if running else ""
     if running:
         fab_btn = ("<button type='submit' form='mainform' formaction='/stop' id='stop-btn' class='stop' "
-                   "onclick='return guard(this)'>Berhenti</button>")
+                   "onclick='return askStop(this)'>Berhenti</button>")
     else:
         fab_btn = ("<button type='submit' form='mainform' formaction='/start' class='go' "
                    "onclick='return guard(this)'>Mulai</button>")
