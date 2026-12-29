@@ -136,6 +136,16 @@ def _translated_doc(export_path, new_doc_path):
     return text.encode("utf-8")
 
 
+def _combined_body(archive, base, hrefs):
+    # Gabungkan isi <body> semua file bagian (termasuk file lanjutan) agar gambar di file lanjutan ikut dipulihkan.
+    parts = []
+    for href in hrefs:
+        text = archive.read(posixpath.join(base, href)).decode("utf-8", "ignore")
+        match = re.search(r"<body[^>]*>(.*)</body>", text, re.S | re.I)
+        parts.append(match.group(1) if match else text)
+    return ("<html><body>" + "".join(parts) + "</body></html>").encode("utf-8")
+
+
 def _restore_images(translated, source):
     # Bab yang sudah diterjemahkan dibangun ulang dari paragraf, jadi <img> asli hilang.
     # Gambar dari XHTML asli dimasukkan lagi ke posisi paragraf yang sama.
@@ -219,7 +229,7 @@ def build(source, project, output, selected, export_dir):
             first = section["docs"][0]
             new_first = posixpath.join(base, first)
             export = _translated_export(section["title"], chapters, export_dir)
-            data = _restore_images(_translated_doc(export, new_first), archive.read(new_first)) if export is not None else None
+            data = _restore_images(_translated_doc(export, new_first), _combined_body(archive, base, section["docs"])) if export is not None else None
             if data is not None:
                 docs.append((first, data))
             else:
