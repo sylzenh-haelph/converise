@@ -6,6 +6,7 @@ import json
 import posixpath
 import re
 import sys
+import uuid
 from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
@@ -246,6 +247,16 @@ def build(source, project, output, selected, export_dir):
         meta = re.search(r"<metadata\b.*?</metadata>", package["opf"], re.S)
         identifier = uid.group(1) if uid else "uid"
         metadata = meta.group(0) if meta else '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Novel</dc:title></metadata>'
+        new_id = f"urn:uuid:{uuid.uuid4()}"
+        if re.search(r"<dc:identifier\b", metadata):
+            metadata = re.sub(
+                r"<dc:identifier\b[^>]*>[^<]*</dc:identifier>",
+                lambda m: re.sub(r">[^<]*</dc:identifier>$", f">{new_id}</dc:identifier>", m.group(0)),
+                metadata,
+                count=1,
+            )
+        else:
+            metadata = metadata.replace("</metadata>", f'<dc:identifier id="bookid">{new_id}</dc:identifier></metadata>')
         opf = (
             '<?xml version="1.0" encoding="utf-8"?>\n'
             '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" '
@@ -382,6 +393,7 @@ def build_docx(source, project, output, selected, export_dir):
         base = package["base"]
         doc = DocxDocument()
         _setup_styles(doc)
+        doc.core_properties.identifier = f"urn:uuid:{uuid.uuid4()}"
         book = _opf_title(package["opf"])
         if book:
             heading_para = doc.add_paragraph(style="Title")

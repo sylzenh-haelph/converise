@@ -206,7 +206,7 @@ def _build_content_opf(document, structure, build_id="", label=""):
             "dc:identifier",
             {"id": "bookid"},
         )
-        identifier.text = "urn:uuid:wn-translator"
+        identifier.text = f"urn:uuid:{build_id or uuid.uuid4()}"
 
         language = ET.SubElement(
             metadata,

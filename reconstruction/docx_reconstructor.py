@@ -1,6 +1,7 @@
 import html
 import io
 import re
+import uuid
 from pathlib import Path
 
 from docx import Document as DocxDocument
@@ -71,6 +72,7 @@ def reconstruct_docx(document: Document, output_path):
     output_path = Path(output_path)
     out = DocxDocument()
     _setup_styles(out)
+    out.core_properties.identifier = f"urn:uuid:{uuid.uuid4()}"
 
     if document.title:
         title = out.add_paragraph(style="Title")
