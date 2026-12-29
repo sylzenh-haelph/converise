@@ -115,14 +115,7 @@ def _translated_export(title, chapters, export_dir):
     return None
 
 
-def _translated_doc(export_path, new_doc_path):
-    with ZipFile(export_path) as archive:
-        package = _read_package(archive)
-        if not package["spine"]:
-            return None
-        source_doc = posixpath.join(package["base"], package["spine"][0][1])
-        text = archive.read(source_doc).decode("utf-8", "ignore")
-
+def _rebase_links(body, source_doc, new_doc_path):
     def fix(match):
         value = match.group(2)
         if not value or ":" in value or value.startswith("#"):
@@ -132,8 +125,23 @@ def _translated_doc(export_path, new_doc_path):
         relative = posixpath.relpath(absolute, posixpath.dirname(new_doc_path))
         return match.group(1) + relative + (sep + fragment if sep else "") + match.group(3)
 
-    text = re.sub(r'(\s(?:src|href)=")([^"]+)(")', fix, text)
-    return text.encode("utf-8")
+    return re.sub(r'(\s(?:src|href)=")([^"]+)(")', fix, body)
+
+
+def _translated_doc(export_path, new_doc_path):
+    # Semua file dalam ekspor bab digabung, bukan hanya file pertama.
+    parts = []
+    with ZipFile(export_path) as archive:
+        package = _read_package(archive)
+        if not package["spine"]:
+            return None
+        for _, href in package["spine"]:
+            source_doc = posixpath.join(package["base"], href)
+            text = archive.read(source_doc).decode("utf-8", "ignore")
+            match = re.search(r"<body[^>]*>(.*)</body>", text, re.S | re.I)
+            body = match.group(1) if match else text
+            parts.append(_rebase_links(body, source_doc, new_doc_path))
+    return ("<html><body>" + "".join(parts) + "</body></html>").encode("utf-8")
 
 
 def _combined_body(archive, base, hrefs):
@@ -389,8 +397,8 @@ def build_docx(source, project, output, selected, export_dir):
             if export is not None:
                 with ZipFile(export) as ex:
                     pkg = _read_package(ex)
-                    if pkg["spine"]:
-                        blocks = _doc_blocks(ex, posixpath.join(pkg["base"], pkg["spine"][0][1]))
+                    for _, href in pkg["spine"]:
+                        blocks.extend(_doc_blocks(ex, posixpath.join(pkg["base"], href)))
             else:
                 for href in section["docs"]:
                     blocks.extend(_doc_blocks(archive, posixpath.join(base, href)))
