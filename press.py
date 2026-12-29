@@ -375,6 +375,7 @@ def _add_runs(para, runs, heading=False, color=None):
 
 
 def build_docx(source, project, output, selected, export_dir):
+    from io import BytesIO
     from docx import Document as DocxDocument
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Inches, Pt, RGBColor

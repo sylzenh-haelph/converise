@@ -696,6 +696,47 @@ def _mark_indonesian(html):
     return re.sub(r'(lang|xml:lang)="en[^"]*"', r'\1="id"', html)
 
 
+def _restore_inline_images(translated_html, original_html):
+    # Gambar di dalam paragraf asli hilang saat teks diganti; masukkan lagi di posisi paragraf yang sama.
+    if not original_html or "<img" not in original_html:
+        return translated_html
+    from bs4 import BeautifulSoup
+
+    block_tags = ["p", "h1", "h2", "h3", "h4", "h5", "h6"]
+    original = BeautifulSoup(original_html, "html.parser")
+    obody = original.body or original
+    slots = []
+    count = 0
+    for tag in obody.find_all(block_tags + ["img"]):
+        if tag.name == "img":
+            if tag.find_parent(block_tags) is None and tag.get("src"):
+                slots.append((count, tag))
+            continue
+        count += 1
+        for img in tag.find_all("img"):
+            if img.get("src"):
+                slots.append((count, img))
+    if not slots:
+        return translated_html
+
+    translated = BeautifulSoup(translated_html, "html.parser")
+    tbody = translated.body or translated
+    blocks = tbody.find_all(block_tags)
+    existing = {img.get("src") for img in tbody.find_all("img")}
+    for position, img in slots:
+        src = img.get("src")
+        if src in existing:
+            continue
+        existing.add(src)
+        holder = translated.new_tag("p")
+        holder.append(translated.new_tag("img", src=src, alt=img.get("alt", "")))
+        if position == 0 or not blocks:
+            tbody.insert(0, holder)
+        else:
+            blocks[min(position, len(blocks)) - 1].insert_after(holder)
+    return str(translated)
+
+
 def _inject_translated_xhtml(
     document,
     structure,
@@ -739,7 +780,8 @@ def _inject_translated_xhtml(
         title_text=title_text,
     )
     # shortcut: lang="en" di halaman terjemahan diganti "id", span Inggris ikut berubah, naikkan jika muncul
-    return _mark_indonesian(html).replace(LINE_BREAK, "<br/>")
+    result = _mark_indonesian(html).replace(LINE_BREAK, "<br/>")
+    return _restore_inline_images(result, original.decode("utf-8", "ignore") if isinstance(original, bytes) else original)
 
 
 def _update_ncx_source(
@@ -1003,11 +1045,15 @@ def reconstruct_epub(
                 [],
             )
 
-            generated_xhtml[
-                xhtml_path
-            ] = _build_xhtml(
+            fallback_html = _build_xhtml(
                 paragraphs,
                 stylesheet_paths,
+            )
+            generated_xhtml[
+                xhtml_path
+            ] = _restore_inline_images(
+                fallback_html,
+                _get_original_xhtml(structure, idref),
             )
 
         generated_paths.add(
