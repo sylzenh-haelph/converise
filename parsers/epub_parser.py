@@ -4,7 +4,7 @@ from zipfile import ZipFile
 from xml.etree import ElementTree as ET
 from urllib.parse import unquote
 
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from models.document import Document, Paragraph, TextRun
 
@@ -157,6 +157,9 @@ def _get_text_formatting(tag):
     return formatting
 
 
+SKIP_TEXT_TAGS = {"style", "script", "noscript", "svg", "title", "head", "math", "template"}
+
+
 def _normalize_text(text):
     # Collapse internal whitespace while preserving leading/trailing
     # whitespace that may be meaningful at TextRun boundaries.
@@ -168,6 +171,12 @@ def _extract_runs(paragraph_tag):
 
     for node in paragraph_tag.descendants:
         if not isinstance(node, NavigableString):
+            continue
+
+        if isinstance(node, Comment):
+            continue
+
+        if any(_local_name(parent.name).lower() in SKIP_TEXT_TAGS for parent in node.parents if isinstance(parent, Tag)):
             continue
 
         text = _normalize_text(str(node))
