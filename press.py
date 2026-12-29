@@ -136,6 +136,47 @@ def _translated_doc(export_path, new_doc_path):
     return text.encode("utf-8")
 
 
+def _restore_images(translated, source):
+    # Bab yang sudah diterjemahkan dibangun ulang dari paragraf, jadi <img> asli hilang.
+    # Gambar dari XHTML asli dimasukkan lagi ke posisi paragraf yang sama.
+    if translated is None or source is None:
+        return translated
+    from bs4 import BeautifulSoup
+
+    tags = ["p", "h1", "h2", "h3", "h4", "h5", "h6"]
+    src_soup = BeautifulSoup(source.decode("utf-8", "ignore"), "html.parser")
+    src_body = src_soup.body or src_soup
+    slots = []
+    count = 0
+    for tag in src_body.find_all(tags + ["img"]):
+        if tag.name == "img":
+            if tag.find_parent(tags) is None and tag.get("src"):
+                slots.append((count, tag))
+            continue
+        count += 1
+        for img in tag.find_all("img"):
+            if img.get("src"):
+                slots.append((count, img))
+    if not slots:
+        return translated
+
+    tr = BeautifulSoup(translated.decode("utf-8", "ignore"), "html.parser")
+    body = tr.body or tr
+    blocks = body.find_all(tags)
+    existing = {img.get("src") for img in body.find_all("img")}
+    for position, img in slots:
+        if img.get("src") in existing:
+            continue
+        existing.add(img.get("src"))
+        new_p = tr.new_tag("p")
+        new_p.append(tr.new_tag("img", src=img.get("src"), alt=img.get("alt", "")))
+        if position == 0 or not blocks:
+            body.insert(0, new_p)
+        else:
+            blocks[min(position, len(blocks)) - 1].insert_after(new_p)
+    return str(tr).encode("utf-8")
+
+
 def press_rows(source, project, export_dir):
     source = Path(source)
     if source.suffix.lower() != ".epub" or not source.exists():
@@ -178,7 +219,7 @@ def build(source, project, output, selected, export_dir):
             first = section["docs"][0]
             new_first = posixpath.join(base, first)
             export = _translated_export(section["title"], chapters, export_dir)
-            data = _translated_doc(export, new_first) if export is not None else None
+            data = _restore_images(_translated_doc(export, new_first), archive.read(new_first)) if export is not None else None
             if data is not None:
                 docs.append((first, data))
             else:
