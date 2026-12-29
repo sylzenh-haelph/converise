@@ -157,6 +157,8 @@ def press_rows(source, project, export_dir):
 
 
 def build(source, project, output, selected, export_dir):
+    if Path(output).suffix.lower() == ".docx":
+        return build_docx(source, project, output, selected, export_dir)
     source = Path(source)
     output = Path(output)
     with ZipFile(source) as archive:
@@ -244,6 +246,182 @@ def build(source, project, output, selected, export_dir):
                 out.writestr(posixpath.join(base, href) if base else href, data)
             for _, name, _ in media:
                 out.writestr(name, archive.read(name))
+    return output
+
+
+def _opf_title(opf):
+    match = re.search(r"<dc:title[^>]*>([^<]+)</dc:title>", opf)
+    return html.unescape(match.group(1)).strip() if match else ""
+
+
+def _runs(tag):
+    from bs4 import Comment, NavigableString, Tag
+    from reconstruction.docx_reconstructor import _clean
+
+    out = []
+    for node in tag.descendants:
+        if not isinstance(node, NavigableString) or isinstance(node, Comment):
+            continue
+        text = _clean(str(node))
+        if not text:
+            continue
+        names = {p.name for p in node.parents if isinstance(p, Tag)}
+        out.append((text, {
+            "bold": bool(names & {"strong", "b"}),
+            "italic": bool(names & {"em", "i"}),
+            "underline": "u" in names,
+        }))
+    return out
+
+
+def _read_image(archive, doc_path, src):
+    from urllib.parse import unquote
+
+    if not src or src.startswith(("data:", "http:", "https:")):
+        return None
+    path = posixpath.normpath(posixpath.join(posixpath.dirname(doc_path), unquote(src)))
+    try:
+        return archive.read(path)
+    except KeyError:
+        return None
+
+
+def _doc_blocks(archive, doc_path):
+    from bs4 import BeautifulSoup
+
+    text = archive.read(doc_path).decode("utf-8", "ignore")
+    soup = BeautifulSoup(text, "html.parser")
+    for tag in soup(["style", "script", "svg", "head", "title"]):
+        tag.decompose()
+    body = soup.body or soup
+    blocks = []
+    for tag in body.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "p", "img"]):
+        if tag.name == "img":
+            if tag.find_parent(["p", "h1", "h2", "h3", "h4", "h5", "h6"]) is None:
+                data = _read_image(archive, doc_path, tag.get("src", ""))
+                if data:
+                    blocks.append(("image", data))
+            continue
+        runs = _runs(tag)
+        if tag.name.startswith("h"):
+            blocks.append(("heading", int(tag.name[1]), runs))
+        else:
+            blocks.append(("para", runs))
+        for img in tag.find_all("img"):
+            data = _read_image(archive, doc_path, img.get("src", ""))
+            if data:
+                blocks.append(("image", data))
+    return blocks
+
+
+def _add_runs(para, runs, heading=False, color=None):
+    from reconstruction.docx_reconstructor import BODY_FONT, HEADING_FONT
+
+    pieces = list(runs)
+    if pieces:
+        pieces[0] = (pieces[0][0].lstrip(), pieces[0][1])
+        pieces[-1] = (pieces[-1][0].rstrip(), pieces[-1][1])
+    for text, fmt in pieces:
+        if not text:
+            continue
+        run = para.add_run(text)
+        run.bold = fmt.get("bold") or None
+        run.italic = fmt.get("italic") or None
+        run.underline = fmt.get("underline") or None
+        run.font.name = HEADING_FONT if heading else BODY_FONT
+        if color is not None:
+            run.font.color.rgb = color
+
+
+def build_docx(source, project, output, selected, export_dir):
+    from docx import Document as DocxDocument
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Inches, Pt, RGBColor
+    from reconstruction.docx_reconstructor import _is_css, _is_separator, _setup_styles
+
+    source = Path(source)
+    output = Path(output)
+    with ZipFile(source) as archive:
+        sections, package = sections_of(archive)
+        if not sections:
+            raise ValueError("EPUB tidak punya daftar isi yang bisa dibaca")
+        chosen = sorted(selected) if selected else list(range(1, len(sections) + 1))
+        invalid = [i for i in chosen if i < 1 or i > len(sections)]
+        if invalid:
+            raise ValueError(f"bagian tidak ada: {invalid}")
+        chapters = _chapter_list(project)
+        base = package["base"]
+        doc = DocxDocument()
+        _setup_styles(doc)
+        book = _opf_title(package["opf"])
+        if book:
+            heading_para = doc.add_paragraph(style="Title")
+            heading_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            heading_para.add_run(book)
+
+        wrote_any = False
+        gap = False
+        for index in chosen:
+            section = sections[index - 1]
+            export = _translated_export(section["title"], chapters, export_dir)
+            blocks = []
+            if export is not None:
+                with ZipFile(export) as ex:
+                    pkg = _read_package(ex)
+                    if pkg["spine"]:
+                        blocks = _doc_blocks(ex, posixpath.join(pkg["base"], pkg["spine"][0][1]))
+            else:
+                for href in section["docs"]:
+                    blocks.extend(_doc_blocks(archive, posixpath.join(base, href)))
+
+            needs_break = wrote_any
+            for block in blocks:
+                kind = block[0]
+                para = None
+                if kind == "para":
+                    runs = block[1]
+                    text = "".join(t for t, _ in runs).strip()
+                    if not text:
+                        gap = True
+                        continue
+                    if _is_css(text):
+                        continue
+                    para = doc.add_paragraph()
+                    if _is_separator(text):
+                        para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                        para.paragraph_format.space_before = Pt(10)
+                        para.paragraph_format.space_after = Pt(10)
+                        _add_runs(para, runs, color=RGBColor(0x8A, 0x8A, 0x8A))
+                    else:
+                        para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                        fmt = para.paragraph_format
+                        fmt.first_line_indent = Inches(0.3)
+                        fmt.space_after = Pt(6)
+                        fmt.line_spacing = 1.5
+                        _add_runs(para, runs)
+                elif kind == "heading":
+                    level, runs = block[1], block[2]
+                    if not "".join(t for t, _ in runs).strip():
+                        gap = True
+                        continue
+                    para = doc.add_paragraph(style=f"Heading {min(level, 3)}")
+                    _add_runs(para, runs, heading=True)
+                elif kind == "image":
+                    para = doc.add_paragraph()
+                    para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    para.add_run().add_picture(BytesIO(block[1]), width=Inches(5.5))
+
+                if para is None:
+                    continue
+                if needs_break:
+                    para.paragraph_format.page_break_before = True
+                    needs_break = False
+                if gap:
+                    para.paragraph_format.space_before = Pt(12)
+                    gap = False
+                wrote_any = True
+
+        doc.save(output)
     return output
 
 

@@ -490,6 +490,18 @@ def _is_generated_entry(
     return path in generated_paths
 
 
+def _dedupe_title(text):
+    # Judul yang tertulis dua kali berurutan (mis. 'Chapter 71: X' 'Chapter 71: X') dirapikan jadi sekali.
+    value = " ".join(str(text).split())
+    half = len(value) // 2
+    if len(value) >= 4 and value[:half].strip() and value[:half].strip() == value[half:].strip():
+        return value[:half].strip()
+    match = re.fullmatch(r"(.{4,}?)\s*\1", value)
+    if match:
+        return match.group(1).strip()
+    return value
+
+
 def _build_navigation_titles(
     document,
     structure,
@@ -552,6 +564,7 @@ def _build_navigation_titles(
         if not title:
             title = paragraphs[0].text.strip()
 
+        title = _dedupe_title(title)
         if title:
             result[href] = title
 
