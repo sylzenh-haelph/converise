@@ -721,15 +721,19 @@ def _inject_translated_xhtml(
         for paragraph in paragraphs
     ]
 
-    paragraph_texts = {
-        paragraph.id: paragraph.text
-        for paragraph in paragraphs
-    }
+    paragraph_texts = {}
+    for paragraph in paragraphs:
+        runs = paragraph.runs
+        if len(runs) >= 2 and all(run.node_index is not None for run in runs):
+            paragraph_texts[paragraph.id] = [(run.node_index, run.text) for run in runs]
+        else:
+            paragraph_texts[paragraph.id] = paragraph.text
     if paragraph_ids:
         first_id = paragraph_ids[0]
-        paragraph_texts[first_id] = _strip_chapter_prefix(
-            paragraph_texts[first_id]
-        )
+        if isinstance(paragraph_texts[first_id], str):
+            paragraph_texts[first_id] = _strip_chapter_prefix(
+                paragraph_texts[first_id]
+            )
 
     title_text = None
 

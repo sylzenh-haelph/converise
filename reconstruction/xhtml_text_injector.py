@@ -1,4 +1,15 @@
 from bs4 import BeautifulSoup, NavigableString
+from parsers.text_nodes import iter_text_nodes
+
+
+BLOCK_CHILD_TAGS = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "div", "ul", "ol", "li", "table", "blockquote"]
+
+
+def is_text_block(tag):
+    # <li> dihitung sebagai paragraf hanya jika tidak membungkus blok lain (mis. <p> atau sub-daftar).
+    if tag.name != "li":
+        return True
+    return tag.find(BLOCK_CHILD_TAGS) is None
 
 
 class XHTMLTextInjector:
@@ -46,9 +57,13 @@ class XHTMLTextInjector:
     ):
         soup = BeautifulSoup(html, "html.parser")
 
-        targets = soup.find_all(
-            ["p", "h1", "h2", "h3", "h4", "h5", "h6"]
-        )
+        targets = [
+            tag
+            for tag in soup.find_all(
+                ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li"]
+            )
+            if is_text_block(tag)
+        ]
 
         if len(targets) != len(paragraph_ids):
             raise ValueError(
@@ -64,6 +79,10 @@ class XHTMLTextInjector:
                 )
 
             translated_text = paragraph_texts[paragraph_id]
+
+            if isinstance(translated_text, list):
+                self._apply_node_segments(tag, translated_text)
+                continue
 
             # paragraf kosong di sumber (spasi/nbsp) dibiarkan agar jarak baris tetap ada
             if not translated_text.strip() and not tag.get_text().strip():
@@ -82,6 +101,13 @@ class XHTMLTextInjector:
                 title_tag.append(title_text)
 
         return str(soup)
+
+    @staticmethod
+    def _apply_node_segments(tag, segments):
+        # segments: daftar (nomor_node, teks). Node tanpa segmen dikosongkan.
+        mapping = {index: text for index, text in segments}
+        for index, node in enumerate(iter_text_nodes(tag)):
+            node.replace_with(mapping.get(index, ""))
 
     @classmethod
     def _replace_text_preserving_structure(

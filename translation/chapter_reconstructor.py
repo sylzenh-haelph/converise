@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from copy import deepcopy
 
 from models.document import Paragraph, TextRun
+from translation.format_markers import parse, strip
 
 
 @dataclass
@@ -82,6 +83,68 @@ class ChapterReconstructor:
         )
 
     def _reconstruct_paragraph(
+        self,
+        source: Paragraph,
+        translated_text: str,
+    ) -> Paragraph:
+        if "⟦" in translated_text:
+            runs = self._runs_from_markers(source, translated_text)
+            if runs is not None:
+                return Paragraph(
+                    id=source.id,
+                    runs=runs,
+                    style=deepcopy(source.style),
+                )
+            translated_text = strip(translated_text)
+
+        return self._reconstruct_plain(source, translated_text)
+
+    @staticmethod
+    def _runs_from_markers(source, translated_text):
+        # Penanda valid hanya jika semua node yang punya teks muncul tepat sekali, berurutan.
+        segments = parse(translated_text)
+        if segments is None:
+            return None
+
+        if any(run.node_index is None for run in source.runs if run.text):
+            return None
+        expected = {run.node_index for run in source.runs if run.text}
+        if not expected:
+            return None
+
+        formatting = {
+            run.node_index: deepcopy(run.formatting)
+            for run in source.runs
+            if run.node_index is not None
+        }
+
+        runs = []
+        last = -1
+        for text, key in segments:
+            if key is None:
+                if text.strip() and runs:
+                    runs[-1].text += text
+                    continue
+                if not text.strip() or not runs:
+                    return None
+                continue
+            if key <= last:
+                return None
+            last = key
+            runs.append(
+                TextRun(
+                    text=text,
+                    formatting=formatting.get(key, {}),
+                    node_index=key,
+                )
+            )
+
+        if {run.node_index for run in runs} != expected:
+            return None
+
+        return runs
+
+    def _reconstruct_plain(
         self,
         source: Paragraph,
         translated_text: str,
