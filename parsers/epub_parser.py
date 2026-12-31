@@ -7,6 +7,8 @@ from urllib.parse import unquote
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from models.document import Document, Paragraph, TextRun
+from parsers.text_nodes import iter_text_nodes
+from reconstruction.xhtml_text_injector import is_text_block
 
 
 def _local_name(tag):
@@ -169,16 +171,7 @@ def _normalize_text(text):
 def _extract_runs(paragraph_tag):
     runs = []
 
-    for node in paragraph_tag.descendants:
-        if not isinstance(node, NavigableString):
-            continue
-
-        if isinstance(node, Comment):
-            continue
-
-        if any(_local_name(parent.name).lower() in SKIP_TEXT_TAGS for parent in node.parents if isinstance(parent, Tag)):
-            continue
-
+    for index, node in enumerate(iter_text_nodes(paragraph_tag)):
         text = _normalize_text(str(node))
 
         if not text:
@@ -190,6 +183,7 @@ def _extract_runs(paragraph_tag):
             TextRun(
                 text=text,
                 formatting=formatting,
+                node_index=index,
             )
         )
 
@@ -244,8 +238,11 @@ def _extract_paragraphs(html):
             "h4",
             "h5",
             "h6",
+            "li",
         ]
     ):
+        if not is_text_block(tag):
+            continue
         runs = _extract_runs(tag)
         style = _extract_paragraph_style(tag)
 

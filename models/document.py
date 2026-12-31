@@ -6,6 +6,7 @@ from typing import Any
 class TextRun:
     text: str
     formatting: dict[str, Any] = field(default_factory=dict)
+    node_index: int | None = None
 
 
 @dataclass
