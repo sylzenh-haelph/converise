@@ -5,6 +5,7 @@ from typing import Any, Callable
 
 from storage.translation_cache import TranslationCache
 from translation.chapter_context import ContextState
+from translation.format_markers import enabled, strip
 
 
 @dataclass
@@ -34,6 +35,12 @@ class RetryResult:
     paragraph_translations: list[str] = field(
         default_factory=list
     )
+
+
+def _model_paragraphs(chunk):
+    # Teks bertanda hanya dikirim ke model kalau flag WN_FORMAT_MARKERS aktif.
+    marked = getattr(chunk, "marked_paragraph_texts", None)
+    return marked if (enabled() and marked) else chunk.paragraph_texts
 
 
 class RetryController:
@@ -269,7 +276,7 @@ class RetryController:
                 if use_translation_engine:
                     result = self.translation_engine.translate(
                         text=chunk.text,
-                        paragraph_texts=chunk.paragraph_texts,
+                        paragraph_texts=_model_paragraphs(chunk),
                         chapter_context=chapter_context,
                         context_state=context_state,
                         entity_resolutions=entity_resolutions,
@@ -316,7 +323,7 @@ class RetryController:
                 )
             ]
 
-            qa_translation = (
+            qa_translation = strip(
                 "\n".join(paragraph_translations)
                 if paragraph_translations
                 else translation

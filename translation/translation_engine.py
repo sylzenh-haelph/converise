@@ -4,6 +4,7 @@ from typing import Any
 from translation.chapter_context import ContextState
 from translation.keep_rules import apply_keep
 from translation.model_client import extract_json
+from translation.format_markers import FORMAT_RULE
 
 
 @dataclass
@@ -197,6 +198,8 @@ Return ONLY valid JSON with this structure:
             for index, paragraph in enumerate(paragraph_texts)
         )
 
+        marker_rule = FORMAT_RULE if any("⟦" in paragraph for paragraph in paragraph_texts) else ""
+
         return f"""{self.SYSTEM_PROMPT}
 
 CHAPTER CONTEXT:
@@ -210,6 +213,7 @@ ENTITY RESOLUTIONS:
 
 SOURCE CHUNK:
 {paragraphs}
+{marker_rule}
 
 Translate the source chunk now.
 """

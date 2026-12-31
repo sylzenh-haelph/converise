@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 
 
@@ -9,6 +9,7 @@ class Chunk:
     text: str
     paragraph_texts: list[str]
     estimated_tokens: int
+    marked_paragraph_texts: list[str] = field(default_factory=list)
 
 
 def estimate_tokens(text: str) -> int:
@@ -53,6 +54,16 @@ def _split_long_paragraph(text: str, max_tokens: int) -> list[str]:
     return pieces
 
 
+def marked_text(paragraph):
+    # Teks paragraf dengan penanda format per node, hanya jika paragraf punya lebih dari satu run.
+    from translation.format_markers import wrap
+
+    runs = [run for run in paragraph.runs if run.text]
+    if len(runs) < 2 or any(run.node_index is None for run in runs):
+        return paragraph.text
+    return wrap([(run.text, run.node_index) for run in runs])
+
+
 def build_chunks(
     paragraphs,
     max_tokens: int = 1200,
@@ -67,6 +78,7 @@ def build_chunks(
     - Long paragraphs use word-based fallback splitting.
     - Empty paragraphs are preserved as their own chunks.
     """
+    paragraphs = list(paragraphs)
     chunks = []
 
     current_ids = []
@@ -166,5 +178,12 @@ def build_chunks(
         )
 
     flush_current()
+
+    by_id = {paragraph.id: paragraph for paragraph in paragraphs}
+    for chunk in chunks:
+        if len(chunk.paragraph_ids) == 1 and chunk.paragraph_texts[0] != by_id[chunk.paragraph_ids[0]].text:
+            chunk.marked_paragraph_texts = [chunk.paragraph_texts[0]]
+        else:
+            chunk.marked_paragraph_texts = [marked_text(by_id[pid]) for pid in chunk.paragraph_ids]
 
     return chunks

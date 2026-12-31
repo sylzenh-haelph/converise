@@ -55,3 +55,16 @@ def validate(text, expected_keys):
         return False
     present = [key for _, key in segments if key is not None]
     return present == list(expected_keys)
+
+
+FORMAT_RULE = (
+    "FORMAT MARKERS: teks sumber memuat penanda seperti ⟦1⟧...⟦/1⟧ yang menandai bagian dengan format "
+    "(miring, tebal, dll.). Pertahankan penanda itu persis, dengan nomor yang sama, di sekitar bagian "
+    "terjemahan yang sesuai. Jangan menerjemahkan, mengubah, atau menghapus penanda."
+)
+
+
+def enabled():
+    import os
+
+    return os.environ.get("WN_FORMAT_MARKERS") == "1"
