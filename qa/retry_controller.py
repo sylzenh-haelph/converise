@@ -117,7 +117,7 @@ class RetryController:
             entity_resolutions=(
                 entity_resolutions or []
             ),
-            model=self.cache_model,
+            model=self.cache_model + ("|fm1" if enabled() else ""),
         )
 
     def _get_cached_result(
