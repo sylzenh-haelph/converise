@@ -41,6 +41,22 @@ def _count_request_locked(model):
     file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+_PACE_LOCK = threading.Lock()
+_LAST_REQUEST = [0.0]
+
+
+def _pace():
+    # Jeda minimum antar request Gemini (detik), diatur lewat WN_REQUEST_INTERVAL. 0 = tidak ada jeda.
+    interval = float(os.environ.get("WN_REQUEST_INTERVAL", "0") or 0)
+    if interval <= 0:
+        return
+    with _PACE_LOCK:
+        wait = _LAST_REQUEST[0] + interval - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _LAST_REQUEST[0] = time.time()
+
+
 class GeminiClient:
     RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
@@ -78,6 +94,7 @@ class GeminiClient:
         )
 
     def generate(self, prompt):
+        _pace()
         payload = {
             "contents": [
                 {

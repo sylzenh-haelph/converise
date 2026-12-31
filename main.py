@@ -1243,6 +1243,8 @@ def write_scan_progress(project_dir: Path, **data):
 
 
 def scan_glossary_file(input_path: Path, project_dir: Path, output: Path, chapter_numbers=None):
+    import os
+    os.environ.setdefault("WN_REQUEST_INTERVAL", "4")
 
     config = load_config(project_dir=project_dir)
     if not config.research_enabled:
@@ -1281,10 +1283,14 @@ def scan_glossary_file(input_path: Path, project_dir: Path, output: Path, chapte
     for index, chapter in enumerate(chapters, start=1):
         print(f"Riset: {chapter.chapter_id} | {chapter.title}")
         write_scan_progress(project_dir, total=len(chapters), done=index - 1, current=chapter.title, finished=False)
-        result = entity_service.process_chapter(
-            chapter_id=chapter.chapter_id,
-            paragraphs=chapter.paragraphs,
-        )
+        try:
+            result = entity_service.process_chapter(
+                chapter_id=chapter.chapter_id,
+                paragraphs=chapter.paragraphs,
+            )
+        except Exception as exc:
+            print(f"  Radar: {chapter.title} dilewati, error: {exc}", flush=True)
+            continue
         found.extend((entity.text, entity.entity_type) for entity in result.entities)
     write_scan_progress(project_dir, total=len(chapters), done=len(chapters), current="", finished=True)
 
