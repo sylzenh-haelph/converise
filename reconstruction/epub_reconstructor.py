@@ -505,6 +505,7 @@ def _dedupe_title(text):
 def _build_navigation_titles(
     document,
     structure,
+    strict=False,
 ):
     """
     Membuat mapping href chapter -> judul hasil.
@@ -560,6 +561,9 @@ def _build_navigation_titles(
             ):
                 title = paragraph.text.strip()
                 break
+
+        if not title and strict:
+            continue
 
         if not title:
             title = paragraphs[0].text.strip()
@@ -1073,7 +1077,8 @@ def reconstruct_epub(
             "properties": "nav",
         }
         generated_xhtml[nav_path] = _build_generated_nav(
-            _build_navigation_titles(document, structure)
+            _build_navigation_titles(document, structure, strict=True)
+            or _build_navigation_titles(document, structure)
         )
         generated_paths.add(nav_path)
 
