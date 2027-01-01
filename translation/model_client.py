@@ -186,7 +186,10 @@ class GeminiClient:
         else:
             delay = self.backoff_base * (2 ** attempt)
 
-        delay = min(delay, 60.0)
+        if response is not None and response.status_code == 503:
+            delay = max(delay, 15.0)
+
+        delay = min(delay, 90.0)
 
         print(
             f"  Gemini retry {attempt + 1}/{self.max_retries} "
@@ -201,9 +204,25 @@ class GeminiClient:
         return "perday" in text or ("quota" in text and "daily" in text)
 
     @staticmethod
+    def _body_retry_hint(response):
+        # Gemini menulis jeda yang diminta di pesan error: 'retry in 49.18s' atau retryDelay.
+        text = getattr(response, "text", "") or ""
+        match = re.search(r"retry in ([0-9.]+)s", text) or re.search(r'"retryDelay":\s*"([0-9.]+)s"', text)
+        if not match:
+            return None
+        try:
+            return float(match.group(1))
+        except ValueError:
+            return None
+
+    @staticmethod
     def _get_retry_after(response):
         if response is None:
             return None
+
+        hint = GeminiClient._body_retry_hint(response)
+        if hint is not None:
+            return hint
 
         value = response.headers.get("Retry-After")
 
