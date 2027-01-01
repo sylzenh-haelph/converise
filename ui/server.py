@@ -50,6 +50,7 @@ EXTRA_STYLE = """
 .wrap{position:relative}
 .lock{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;background:rgba(18,18,18,.8);border-radius:10px;cursor:pointer;color:var(--fg);font-weight:bold}
 button.flash{box-shadow:0 0 0 4px #f28b82}
+button[data-busy='1']{opacity:.45;filter:grayscale(1);pointer-events:none}
 button.danger{background:#7a1f1f!important;color:#fff!important;border-color:#7a1f1f}
 button:disabled{opacity:.45;cursor:not-allowed}
 .seg{position:relative;display:flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px;margin:6px 0}
@@ -190,6 +191,13 @@ function trackScroll(){
   update();
 }
 trackScroll();
+document.querySelectorAll("input[id^='m-']").forEach(function(r){
+  r.addEventListener('change',function(){
+    var u=new URL(location.href);
+    u.searchParams.set('m', r.id.slice(2));
+    location.replace(u.toString());
+  });
+});
 (function reloadOnRestart(){
   var boot=null;
   function check(){
@@ -218,30 +226,6 @@ trackScroll();
   }
   saveState();
 })();
-function askStop(btn){
-  if(btn.getAttribute('data-ask')==='1'){btn.removeAttribute('data-ask');return true;}
-  btn.setAttribute('data-ask','1');
-  btn.textContent='Ya, berhenti';
-  var t=document.getElementById('stoptoast');
-  if(!t){
-    t=document.createElement('div');
-    t.id='stoptoast';
-    t.className='toast';
-    document.body.appendChild(t);
-  }
-  t.innerHTML='<span>Yakin mau berhenti job ini?</span><button type="button" class="toast-x" aria-label="tutup">×</button>';
-  t.querySelector('.toast-x').onclick=function(){cancelStop(btn);};
-  t.style.display='block';
-  clearTimeout(window.stopTimer);
-  window.stopTimer=setTimeout(function(){cancelStop(btn);},6000);
-  return false;
-}
-function cancelStop(btn){
-  btn.removeAttribute('data-ask');
-  btn.textContent='Berhenti';
-  var t=document.getElementById('stoptoast');
-  if(t){t.style.display='none';}
-}
 function toStop(){
   var b=document.getElementById('stop-btn');
   if(!b){return;}
@@ -1237,7 +1221,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
     lock_cls = " locked" if running else ""
     if running:
         fab_btn = ("<button type='submit' form='mainform' formaction='/stop' id='stop-btn' class='stop' "
-                   "onclick='return askStop(this)'>Berhenti</button>")
+                   "onclick='return guard(this)'>Berhenti</button>")
     else:
         fab_btn = ("<button type='submit' form='mainform' formaction='/start' class='go' "
                    "onclick='return guard(this)'>Mulai</button>")
@@ -1294,7 +1278,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
 <label class='switch'><input type='checkbox' name='retry_fresh' value='1'><span class='slider'></span><span>Terjemahkan ulang chapter yang dipilih (hapus progres lama)</span></label>
 <p class='muted'>Progres lama langsung dihapus, tanpa cadangan.</p>
 </div>
-<p><button type='submit' form='mainform' formaction='/delete-novel' class='danger' title='Menghapus file novel asli, progres, dan cache'>Hapus novel ini (permanen)</button></p>
+<p><button type='submit' form='mainform' formaction='/delete-novel' class='danger' onclick='return confirm("Hapus novel ini permanen? File asli, progres, dan cache ikut terhapus.") && guard(this)' title='Menghapus file novel asli, progres, dan cache'>Hapus novel ini (permanen)</button></p>
 </details>
 {log_block}
 <section>
