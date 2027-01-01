@@ -25,8 +25,16 @@ HOST = "127.0.0.1"
 PORT = 8765
 JOB = "wn_ui_job"
 DOWNLOAD = Path("/storage/emulated/0/Download")
-JOB_LOG = ROOT / "temp" / "ui_job.log"
-JOB_MODE = ROOT / "temp" / "ui_job_mode.txt"
+TEMP = ROOT / "temp"
+PROJECTS = TEMP / "projects"
+EXPORTS = TEMP / "exports"
+OUT = TEMP / "out"
+TMP = TEMP / "tmp"
+META = TEMP / "meta"
+LOGS = TEMP / "logs"
+JOB_LOG = LOGS / "ui_job.log"
+JOB_MODE = TMP / "ui_job_mode.txt"
+JOB_EXIT = TMP / "ui_job_exit"
 STATUS_TEXT = {"not_started": "belum mulai", "in_progress": "belum selesai", "completed": "selesai"}
 INPUT_SUFFIXES = {".epub", ".docx"}
 FORMATS = ("epub", "docx")
@@ -421,7 +429,7 @@ def novel_title(stem):
 
 
 def download_name(key, target):
-    match = re.match(r"temp/(.+)_chapters/chapter-(\d+)\.(epub|docx)$", key)
+    match = re.match(r"exports/(.+)/chapter-(\d+)\.(epub|docx)$", key)
     if not match:
         return target.name
     stem, number, ext = match.group(1), int(match.group(2)), match.group(3)
@@ -510,7 +518,7 @@ def chunk_totals_safe(input_path, project):
 
 
 def usage_today():
-    path = ROOT / "temp" / "usage_counts.json"
+    path = META / "usage_counts.json"
     if not path.exists():
         return {}
     try:
@@ -620,7 +628,7 @@ def visible_rows(rows, book_title):
 
 
 ALLOWED_STORAGE = Path("/storage/emulated/0")
-SOURCES_FILE = ROOT / "temp" / "novel_sources.json"
+SOURCES_FILE = META / "novel_sources.json"
 
 
 def _load_sources():
@@ -790,11 +798,11 @@ def delete_novel(input_path):
     stem = input_path.stem
     title = novel_title_for(input_path) or stem
     shutil.rmtree(project_for(input_path), ignore_errors=True)
-    shutil.rmtree(ROOT / "temp" / f"{stem}_chapters", ignore_errors=True)
-    (ROOT / "temp" / "repaired" / f"{stem}.epub").unlink(missing_ok=True)
+    shutil.rmtree(EXPORTS / stem, ignore_errors=True)
+    (TMP / "repaired" / f"{stem}.epub").unlink(missing_ok=True)
     marker = safe_title(title)
     if len(marker) >= 8:
-        for leftover in (ROOT / "temp").glob("(ID*"):
+        for leftover in OUT.glob("(ID*"):
             if marker in leftover.name:
                 leftover.unlink(missing_ok=True)
     input_path.unlink(missing_ok=True)
@@ -805,10 +813,7 @@ def delete_novel(input_path):
 
 
 def project_for(input_path):
-    # shortcut: mt_v15 memakai folder lama temp/mt_project, novel lain punya folder sendiri
-    if input_path.stem == "mt_v15":
-        return Path("temp/mt_project")
-    return Path(f"temp/{input_path.stem}_project")
+    return PROJECTS / input_path.stem
 
 
 def load_progress(progress_dir, chapter_id):
@@ -876,10 +881,11 @@ def build_command(input_path, numbers, fmt, glossary_name, mode, stamp, out_name
     source = quote(str(input_path))
     novel_name = novel_title(input_path.stem) or input_path.stem
     project = quote(str(project_for(input_path)))
-    repaired = quote(f"temp/repaired/{input_path.stem}.epub")
+    repaired = quote(str(TMP / "repaired" / f"{input_path.stem}.epub"))
+    repaired_dir = quote(str(TMP / "repaired"))
     if input_path.suffix.lower() == ".epub":
         prepare = (
-            f"mkdir -p temp/repaired; rm -f {repaired}; "
+            f"mkdir -p {repaired_dir}; rm -f {repaired}; "
             f"python -m parsers.epub_repair {source} {repaired}; "
             f"if [ -f {repaired} ]; then WN_SRC={repaired}; else WN_SRC={source}; fi; "
         )
@@ -890,7 +896,7 @@ def build_command(input_path, numbers, fmt, glossary_name, mode, stamp, out_name
     output_arg = quote("-")
     if mode == "press":
         sections = ",".join(str(n) for n in sorted(numbers or []))
-        output_arg = quote(f"temp/(ID in Converïse) {safe_title(novel_name)}_{stamp}.{fmt}")
+        output_arg = quote(str(OUT / f"(ID in Converïse) {safe_title(novel_name)}_{stamp}.{fmt}"))
         args = f"-o {output_arg} --project-dir {project} --sections {quote(sections)}"
     elif mode == "scan":
         only = "" if numbers is None else " --chapter " + ",".join(str(n) for n in sorted(numbers))
@@ -899,24 +905,24 @@ def build_command(input_path, numbers, fmt, glossary_name, mode, stamp, out_name
         title = safe_title(novel_title(input_path.stem) or input_path.stem)
         marker = "by" if (input_path.suffix.lower() == ".docx" and fmt == "epub") else "in"
         base = f"(ID {marker} Converïse) {out_name or title}_{stamp}"
-        out = quote(f"temp/{base}.{fmt}")
+        out = quote(str(OUT / f"{base}.{fmt}"))
         output_arg = out
-        chapters_dir = quote(f"temp/{input_path.stem}_chapters")
+        chapters_dir = quote(str(EXPORTS / input_path.stem))
         only = "" if numbers is None else " --chapter " + ",".join(str(n) for n in sorted(numbers))
         wflag = f" --workers {workers}" if workers > 1 else ""
         args = (
             f"-o {out} --project-dir {project} --export-chapters "
             f"--chapter-output-dir {chapters_dir} --glossary {glossary}{only}{wflag} --chapters-only"
         )
-    env = ("WN_TITLE_CACHE=" + quote("temp/title_cache.json") + " WN_USAGE_FILE=" + quote("temp/usage_counts.json") + " WN_SERIES_ENTITIES=" + quote(f"glossary/.entities/{Path(glossary_name).stem}.json") + " ")
-    exit_file = quote("temp/ui_job_exit")
+    env = ("WN_TITLE_CACHE=" + quote(str(META / "title_cache.json")) + " WN_USAGE_FILE=" + quote(str(META / "usage_counts.json")) + " WN_SERIES_ENTITIES=" + quote(f"glossary/.entities/{Path(glossary_name).stem}.json") + " ")
+    exit_file = quote(str(JOB_EXIT))
     done_script = (
-        "code=$(cat temp/ui_job_exit 2>/dev/null); "
+        f"code=$(cat {quote(str(JOB_EXIT))} 2>/dev/null); "
         f"python -m ui.job_notify done {mode} \"$code\" {project} {quote(novel_name)} {output_arg} 2>/dev/null; "
     )
     runner = "python -u -m press" if mode == "press" else "python -u main.py"
     return (
-        f"cd {quote(str(ROOT))} && termux-wake-lock; rm -f temp/ui_job_exit; "
+        f"cd {quote(str(ROOT))} && termux-wake-lock; rm -f {quote(str(JOB_EXIT))}; "
         f"({prepare}{env}{runner} {source} {args}; echo $? > {exit_file}) "
         f"2>&1 | tee -a {quote(str(JOB_LOG))}; "
         f"echo \"===== SELESAI · $(date '+%d-%m %H:%M') =====\" >> {quote(str(JOB_LOG))}; "
@@ -1043,13 +1049,14 @@ def tail(path, lines=40):
 
 def files():
     found = {}
-    for folder in (ROOT / "temp",):
-        if folder.exists():
-            for f in sorted(folder.glob("*.epub")) + sorted(folder.glob("*.docx")):
-                found[f"{folder.name}/{f.name}"] = f
-    for folder in sorted((ROOT / "temp").glob("*_chapters")):
-        for f in sorted(folder.glob("*.epub")) + sorted(folder.glob("*.docx")):
-            found[f"temp/{folder.name}/{f.name}"] = f
+    if OUT.exists():
+        for f in sorted(OUT.glob("*.epub")) + sorted(OUT.glob("*.docx")):
+            found[f"out/{f.name}"] = f
+    if EXPORTS.exists():
+        for folder in sorted(EXPORTS.iterdir()):
+            if folder.is_dir():
+                for f in sorted(folder.glob("*.epub")) + sorted(folder.glob("*.docx")):
+                    found[f"exports/{folder.name}/{f.name}"] = f
     return found
 
 
@@ -1057,7 +1064,7 @@ def chapter_files(stem, number, exports):
     """Format file ekspor yang sudah ada untuk satu chapter, misalnya epub dan docx."""
     found = {}
     for fmt in FORMATS:
-        key = f"temp/{stem}_chapters/chapter-{number:02d}.{fmt}"
+        key = f"exports/{stem}/chapter-{number:02d}.{fmt}"
         if key in exports:
             found[fmt] = key
     return found
@@ -1114,7 +1121,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
     stem = current.stem if current else ""
     input_param = url_quote(source_ref(current)) if current else ""
     if current and mode == "press":
-        rows = press_rows(current, project_for(current), ROOT / "temp" / f"{stem}_chapters")
+        rows = press_rows(current, project_for(current), EXPORTS / stem)
     else:
         rows = (read_chapters(project_for(current)) or preview_chapters_safe(current, project_for(current))) if current else []
     running = job_running()
@@ -1162,7 +1169,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
             f"<td>{r['done']}/{row_total}</td><td>{file_cell}</td></tr>"
         )
     notice = "" if rows else "<p class='muted'>Belum ada daftar chapter. Mode Terjemahkan akan memproses semua chapter yang terdeteksi.</p>"
-    listing = "".join(f'<li><a href="/file/{url_quote(key)}">{html.escape(key)}</a></li>' for key in sorted(exports, key=lambda k: exports[k].stat().st_mtime, reverse=True) if "_chapters/" not in key)
+    listing = "".join(f'<li><a href="/file/{url_quote(key)}">{html.escape(key)}</a></li>' for key in sorted(exports, key=lambda k: exports[k].stat().st_mtime, reverse=True) if not key.startswith("exports/"))
 
     mode_inputs = "".join(
         f'<input type="radio" id="m-{key}" name="mode" value="{key}"'
@@ -1404,7 +1411,7 @@ class Handler(BaseHTTPRequestHandler):
                     MIME.get(target.suffix.lower()[1:], "application/octet-stream"),
                     {"Content-Disposition": disposition(download_name(unquote(url.path[len("/file/"):]), target))},
                 )
-                if "_chapters/" not in unquote(url.path[len("/file/"):]):
+                if not unquote(url.path[len("/file/"):]).startswith("exports/"):
                     target.unlink(missing_ok=True)
         else:
             self._send(404, "tidak ditemukan")

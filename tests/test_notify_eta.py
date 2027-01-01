@@ -18,6 +18,6 @@ def test_send_does_not_crash_without_termux(monkeypatch):
 def test_job_command_calls_mode_aware_notifier():
     cmd = server.build_command(Path("input/novel.epub"), None, "epub", "novel.txt", "translate", "20260101_0000")
     assert "ui.job_notify done translate" in cmd
-    assert "temp/ui_job_exit" in cmd
+    assert "ui_job_exit" in cmd
     assert "sleep" not in cmd
     assert "WN_RESEARCH_ENABLED=0 python" not in cmd

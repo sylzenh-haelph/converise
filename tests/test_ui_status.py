@@ -56,7 +56,7 @@ def test_scan_bar_shows_chapter_progress():
 
 
 def test_download_name_has_novel_title_and_chapter_number():
-    assert download_name("temp/Tidak Ada_chapters/chapter-03.epub", Path("x.epub")) == "Tidak Ada - Chapter 03.epub"
+    assert download_name("exports/Tidak Ada/chapter-03.epub", Path("x.epub")) == "Tidak Ada - Chapter 03.epub"
     assert download_name("temp/mt_v15.epub", Path("temp/mt_v15.epub")) == "mt_v15.epub"
 
 
@@ -94,15 +94,15 @@ def test_clean_output_name():
 
 def test_chapter_files_lists_each_format():
     exports = {
-        "temp/x_chapters/chapter-02.epub": Path("a"),
-        "temp/x_chapters/chapter-02.docx": Path("b"),
-        "temp/x_chapters/chapter-03.epub": Path("c"),
+        "exports/x/chapter-02.epub": Path("a"),
+        "exports/x/chapter-02.docx": Path("b"),
+        "exports/x/chapter-03.epub": Path("c"),
     }
     assert chapter_files("x", 2, exports) == {
-        "epub": "temp/x_chapters/chapter-02.epub",
-        "docx": "temp/x_chapters/chapter-02.docx",
+        "epub": "exports/x/chapter-02.epub",
+        "docx": "exports/x/chapter-02.docx",
     }
-    assert chapter_files("x", 3, exports) == {"epub": "temp/x_chapters/chapter-03.epub"}
+    assert chapter_files("x", 3, exports) == {"epub": "exports/x/chapter-03.epub"}
     assert chapter_files("x", 4, exports) == {}
 
 
@@ -115,8 +115,8 @@ def test_resolve_glossary_names():
 
 
 def test_project_follows_novel_name():
-    assert project_for(Path("input/mt_v15.epub")) == Path("temp/mt_project")
-    assert project_for(Path("input/RZxMT_Chapter_1.docx")) == Path("temp/RZxMT_Chapter_1_project")
+    assert project_for(Path("input/mt_v15.epub")).name == "mt_v15"
+    assert project_for(Path("input/RZxMT_Chapter_1.docx")).name == "RZxMT_Chapter_1"
 
 
 def test_render_log_splits_sessions(tmp_path, monkeypatch):
@@ -182,8 +182,8 @@ def test_build_command_stops_without_sleep():
 
 def test_build_command_sets_title_cache():
     cmd = build_command(Path("input/novel.epub"), None, "epub", "novel.txt", "translate", "20260101_0000")
-    assert "WN_TITLE_CACHE=temp/title_cache.json" in cmd
-    assert "WN_USAGE_FILE=temp/usage_counts.json" in cmd
+    assert "title_cache.json" in cmd
+    assert "usage_counts.json" in cmd
 
 
 

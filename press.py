@@ -224,6 +224,26 @@ def build(source, project, output, selected, export_dir):
             if ext in MEDIA_TYPES:
                 media.append((rel, name, MEDIA_TYPES[ext]))
 
+        used = set()
+        for href, data in docs:
+            text = data.decode("utf-8", "ignore")
+            refs = re.findall(r'(?:src|href)="([^"]+)"', text) + re.findall(r"url\(['\"]?([^'\")]+)", text)
+            for ref in refs:
+                if ":" in ref or ref.startswith("#"):
+                    continue
+                used.add(posixpath.normpath(posixpath.join(posixpath.dirname(href), ref.partition("#")[0])))
+        for name in list(used):
+            if name.lower().endswith(".css"):
+                full = posixpath.join(base, name) if base else name
+                try:
+                    css = archive.read(full).decode("utf-8", "ignore")
+                except KeyError:
+                    continue
+                for ref in re.findall(r"url\(['\"]?([^'\")]+)", css):
+                    if ":" not in ref:
+                        used.add(posixpath.normpath(posixpath.join(posixpath.dirname(name), ref.partition("#")[0])))
+        media = [m for m in media if m[0] in used]
+
         manifest_lines = []
         spine_lines = []
         counter = [0]
@@ -247,6 +267,12 @@ def build(source, project, output, selected, export_dir):
         meta = re.search(r"<metadata\b.*?</metadata>", package["opf"], re.S)
         identifier = uid.group(1) if uid else "uid"
         metadata = meta.group(0) if meta else '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Novel</dc:title></metadata>'
+        metadata = re.sub(
+            r"(<dc:title\b[^>]*>)([^<]*)(</dc:title>)",
+            lambda m: m.group(1) + "(Press) " + m.group(2) + m.group(3),
+            metadata,
+            count=1,
+        )
         new_id = f"urn:uuid:{uuid.uuid4()}"
         if re.search(r"<dc:identifier\b", metadata):
             metadata = re.sub(
@@ -477,7 +503,7 @@ def main(argv):
     parser.add_argument("--export-dir", default=None)
     args = parser.parse_args(argv)
     selected = {int(x) for x in args.sections.split(",") if x.strip()} or None
-    export_dir = Path(args.export_dir) if args.export_dir else Path("temp") / f"{Path(args.source).stem}_chapters"
+    export_dir = Path(args.export_dir) if args.export_dir else Path("temp") / "exports" / Path(args.source).stem
     build(args.source, args.project_dir, args.output, selected, export_dir)
     print("Press selesai:", args.output, flush=True)
     return 0
