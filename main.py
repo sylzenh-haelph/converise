@@ -362,9 +362,14 @@ def _build_chapter_document(
                 idrefs.append(idref)
 
         if idrefs:
+            # Semua dokumen di antara bagian pertama dan terakhir chapter ikut, termasuk halaman gambar tanpa teks.
+            full_spine = structure.get("spine", [])
+            positions = [full_spine.index(idref) for idref in idrefs if idref in full_spine]
+            if positions:
+                idrefs = full_spine[min(positions):max(positions) + 1]
             structure["spine"] = [
                 idref
-                for idref in structure.get("spine", [])
+                for idref in full_spine
                 if idref in idrefs
             ]
 
@@ -1418,6 +1423,12 @@ def build_parser():
     )
 
     parser.add_argument(
+        "--chapters-only",
+        action="store_true",
+        help="Hanya ekspor per chapter; file hasil penuh tidak dibuat",
+    )
+
+    parser.add_argument(
         "--cache-dir",
         default=None,
         help="Override direktori translation cache",
@@ -1740,6 +1751,12 @@ def main():
             logger.info(
                 f"Translation statistics saved: {stats_path}"
             )
+
+        if args.chapters_only:
+            print()
+            print("Mode chapter saja: file hasil penuh tidak dibuat.")
+            logger.info("Chapters-only run: full output skipped")
+            return
 
         print()
         blockers = full_output_blocked(

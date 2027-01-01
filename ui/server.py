@@ -890,7 +890,7 @@ def build_command(input_path, numbers, fmt, glossary_name, mode, stamp, out_name
     output_arg = quote("-")
     if mode == "press":
         sections = ",".join(str(n) for n in sorted(numbers or []))
-        output_arg = quote(f"temp/(Press Converïse) {safe_title(novel_name)}_{stamp}.{fmt}")
+        output_arg = quote(f"temp/(ID in Converïse) {safe_title(novel_name)}_{stamp}.{fmt}")
         args = f"-o {output_arg} --project-dir {project} --sections {quote(sections)}"
     elif mode == "scan":
         only = "" if numbers is None else " --chapter " + ",".join(str(n) for n in sorted(numbers))
@@ -906,7 +906,7 @@ def build_command(input_path, numbers, fmt, glossary_name, mode, stamp, out_name
         wflag = f" --workers {workers}" if workers > 1 else ""
         args = (
             f"-o {out} --project-dir {project} --export-chapters "
-            f"--chapter-output-dir {chapters_dir} --glossary {glossary}{only}{wflag}"
+            f"--chapter-output-dir {chapters_dir} --glossary {glossary}{only}{wflag} --chapters-only"
         )
     env = ("WN_TITLE_CACHE=" + quote("temp/title_cache.json") + " WN_USAGE_FILE=" + quote("temp/usage_counts.json") + " WN_SERIES_ENTITIES=" + quote(f"glossary/.entities/{Path(glossary_name).stem}.json") + " ")
     exit_file = quote("temp/ui_job_exit")
