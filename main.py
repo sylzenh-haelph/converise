@@ -1358,7 +1358,7 @@ def build_parser():
 
     parser.add_argument(
         "--project-dir",
-        default="./project",
+        default="temp/cli_project",
         help="Direktori project",
     )
 
