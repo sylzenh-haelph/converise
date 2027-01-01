@@ -790,7 +790,7 @@ def clean_output_name(value):
 
 
 def delete_novel(input_path):
-    # Hapus file novel asli, folder progres dan cache, folder chapter, dan hasil yang memuat judulnya.
+    # Hapus progres, cache, folder chapter, dan hasil di temp. File asli di HP tidak disentuh.
     import shutil
 
     if job_running():
@@ -805,7 +805,6 @@ def delete_novel(input_path):
         for leftover in OUT.glob("(ID*"):
             if marker in leftover.name:
                 leftover.unlink(missing_ok=True)
-    input_path.unlink(missing_ok=True)
     data = _load_sources()
     data.pop(stem, None)
     SOURCES_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -1285,7 +1284,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
 <label class='switch'><input type='checkbox' name='retry_fresh' value='1'><span class='slider'></span><span>Terjemahkan ulang chapter yang dipilih (hapus progres lama)</span></label>
 <p class='muted'>Progres lama langsung dihapus, tanpa cadangan.</p>
 </div>
-<p><button type='submit' form='mainform' formaction='/delete-novel' class='danger' onclick='return confirm("Hapus novel ini permanen? File asli, progres, dan cache ikut terhapus.") && guard(this)' title='Menghapus file novel asli, progres, dan cache'>Hapus novel ini (permanen)</button></p>
+<p><button type='submit' form='mainform' formaction='/delete-novel' class='danger' onclick='return confirm("Hapus progres, cache, dan hasil novel ini? File asli di HP tidak dihapus.") && guard(this)' title='Menghapus progres, cache, dan hasil; file asli tetap'>Hapus novel ini (temp saja)</button></p>
 </details>
 {log_block}
 <section>
