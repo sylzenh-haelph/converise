@@ -35,7 +35,7 @@ LOGS = TEMP / "logs"
 JOB_LOG = LOGS / "ui_job.log"
 JOB_MODE = TMP / "ui_job_mode.txt"
 JOB_EXIT = TMP / "ui_job_exit"
-STATUS_TEXT = {"not_started": "belum mulai", "in_progress": "belum selesai", "completed": "selesai"}
+STATUS_TEXT = {"not_started": "belum", "in_progress": "sebagian", "completed": "beres"}
 INPUT_SUFFIXES = {".epub", ".docx"}
 FORMATS = ("epub", "docx")
 MODES = ("translate", "scan", "press")
@@ -610,6 +610,9 @@ NON_STORY_TITLE = re.compile(
 )
 
 
+JUNK = re.compile(r"stay up to date|downloading our mobile|light novels? by|full metal panic", re.IGNORECASE)
+
+
 def _norm(value):
     return re.sub(r"[^a-z0-9]", "", str(value).lower())
 
@@ -619,7 +622,7 @@ def is_matter(title, book_title):
     if book_title and _norm(title) and _norm(title).startswith(_norm(book_title)):
         if len(_norm(title)) - len(_norm(book_title)) < 10:
             return True
-    return bool(NON_STORY_TITLE.search(title or ""))
+    return bool(NON_STORY_TITLE.search(title or "") or JUNK.search(title or ""))
 
 
 def visible_rows(rows, book_title):
@@ -876,7 +879,7 @@ def safe_title(value):
     return re.sub(r"\s+", " ", cleaned).strip() or "novel"
 
 
-def build_command(input_path, numbers, fmt, glossary_name, mode, stamp, out_name="", workers=1):
+def build_command(input_path, numbers, fmt, glossary_name, mode, stamp, out_name="", workers=1, cover=False):
     source = quote(str(input_path))
     novel_name = novel_title(input_path.stem) or input_path.stem
     project = quote(str(project_for(input_path)))
@@ -896,7 +899,7 @@ def build_command(input_path, numbers, fmt, glossary_name, mode, stamp, out_name
     if mode == "press":
         sections = ",".join(str(n) for n in sorted(numbers or []))
         output_arg = quote(str(OUT / f"(ID in Converïse) {safe_title(novel_name)}_{stamp}.{fmt}"))
-        args = f"-o {output_arg} --project-dir {project} --sections {quote(sections)}"
+        args = f"-o {output_arg} --project-dir {project} --sections {quote(sections)}" + (" --cover" if cover else "")
     elif mode == "scan":
         only = "" if numbers is None else " --chapter " + ",".join(str(n) for n in sorted(numbers))
         args = f"--scan-glossary {glossary} --project-dir {project}{only}"
@@ -953,7 +956,7 @@ def load_selection(project):
     return set(value) if isinstance(value, list) else None
 
 
-def start_job(input_path, numbers, fmt, glossary_name, mode, out_name="", workers=1):
+def start_job(input_path, numbers, fmt, glossary_name, mode, out_name="", workers=1, cover=False):
     # shortcut: hanya proses dari UI ini yang terdeteksi, proses tmux lain di luar UI tidak
     if fmt not in FORMATS:
         raise ValueError("format output harus epub atau docx")
@@ -981,7 +984,7 @@ def start_job(input_path, numbers, fmt, glossary_name, mode, out_name="", worker
     save_selection(project_for(input_path), numbers)
     JOB_MODE.write_text(mode, encoding="utf-8")
     send_notice(f"{mode_label(mode)} berjalan", novel_title(input_path.stem) or input_path.stem, ongoing=True)
-    cmd = build_command(input_path, numbers, fmt, glossary_name, mode, stamp, name, workers)
+    cmd = build_command(input_path, numbers, fmt, glossary_name, mode, stamp, name, workers, cover)
     subprocess.run(["tmux", "new-session", "-d", "-s", JOB, cmd], check=True)
 
 
@@ -1130,7 +1133,10 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
 
     book_title = (novel_title_for(current) or stem) if current else ""
     matter_map = {} if mode == "press" else story_flags(rows, book_title)
-    rows = [r for r in rows if mode == "press" or not matter_map[r["id"]]]
+    if mode == "press":
+        rows = [r for r in rows if not JUNK.search(r["title"])]
+    else:
+        rows = [r for r in rows if not matter_map[r["id"]]]
     cache_file = project_for(current) / "chunk_totals.json" if current else None
     totals = chunk_totals_safe(current, project_for(current)) if (current and (running or cache_file.exists())) else None
     table = ""
@@ -1160,16 +1166,18 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
             label = "<span class='spin'></span>berjalan"
         else:
             label = STATUS_TEXT.get(r["status"], r["status"])
+        chunk_cell = "" if mode == "press" else f"<td>{row_total if done else r['done']}/{row_total}</td>"
         done_attr = "1" if done else "0"
         table += (
             f'<tr data-id="{rid}" data-done="{done_attr}" data-have="{have_attr}" data-status="{r["status"]}" data-matter="{"1" if matter else "0"}">'
             f'<td><input type="checkbox" name="ch" value="{rid}"{checked}></td>'
             f"<td>{title_html}</td><td>{label}</td>"
-            f"<td>{r['done']}/{row_total}</td><td>{file_cell}</td></tr>"
+            f"{chunk_cell}<td>{file_cell}</td></tr>"
         )
     notice = "" if rows else "<p class='muted'>Belum ada daftar chapter. Mode Terjemahkan akan memproses semua chapter yang terdeteksi.</p>"
     listing = "".join(f'<li><a href="/file/{url_quote(key)}">{html.escape(key)}</a></li>' for key in sorted(exports, key=lambda k: exports[k].stat().st_mtime, reverse=True) if not key.startswith("exports/"))
 
+    chunk_th = "" if mode == "press" else "<th>Chunk</th>"
     mode_inputs = "".join(
         f'<input type="radio" id="m-{key}" name="mode" value="{key}"'
         f'{" checked" if key == mode else ""} onchange="setMode(this.value)">'
@@ -1262,6 +1270,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
 <div id="outsec"{outsec_style}>
 <label>Format output</label>
 <div class="seg duo">{format_inputs}<span class="thumb"></span></div>
+<label class='switch'><input type='checkbox' name='cover' value='1'><span class='slider'></span><span>Pakai sampul asli dari metadata (Press)</span></label>
 <label>Nama file output</label>
 <input type="text" id="out_name" name="out_name" value="{html.escape(out_name)}" placeholder="kosong = otomatis" onkeydown="{NO_ENTER}">
 <p class="muted">Berlaku untuk file hasil penuh. Nama file ekspor per chapter tidak berubah.</p>
@@ -1290,7 +1299,7 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
 <section>
 <div class='rowbox head'><h3>Chapter</h3><span><button type='button' onclick='toggleAll(this)'>Pilih semua</button></span></div>
 {notice}
-<table><tr><th></th><th>Judul</th><th>Status</th><th>Chunk</th><th>File</th></tr>{table}</table>
+<table><tr><th></th><th>Judul</th><th>Status</th>{chunk_th}<th>File</th></tr>{table}</table>
 </section>
 </form>"""
     log_text = JOB_LOG.read_text(encoding="utf-8", errors="ignore") if JOB_LOG.exists() else ""
@@ -1429,6 +1438,7 @@ class Handler(BaseHTTPRequestHandler):
         mode = mode if mode in MODES else "translate"
         out_name = form.get("out_name", [""])[0]
         workers = 2 if form.get("workers", [""])[0] == "2" else 1
+        cover = form.get("cover", [""])[0] == "1"
 
         if self.path == "/delete-novel":
             try:
@@ -1458,7 +1468,7 @@ class Handler(BaseHTTPRequestHandler):
                 numbers = {int(i.split("_")[1]) for i in form.get("ch", [])} if rows else None
                 if form.get("retry_fresh", [""])[0] == "1" and mode == "translate" and numbers:
                     retire_progress(project_for(input_path), numbers)
-                start_job(input_path, numbers, fmt, glossary_name, mode, out_name, workers)
+                start_job(input_path, numbers, fmt, glossary_name, mode, out_name, workers, cover=cover)
                 choice = glossary_name
                 msg = "Proses dimulai."
             elif self.path == "/stop":

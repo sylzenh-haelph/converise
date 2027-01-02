@@ -105,6 +105,21 @@ def _chapter_list(project):
         return []
 
 
+def _cover_href(opf):
+    meta = re.search(r'<meta[^>]*name="cover"[^>]*content="([^"]+)"', opf) or re.search(r'<meta[^>]*content="([^"]+)"[^>]*name="cover"', opf)
+    items = {}
+    for match in re.finditer(r"<item\b([^>]*?)/?>", opf):
+        attrs = dict(re.findall(r'([\w:-]+)="([^"]*)"', match.group(1)))
+        if "id" in attrs and "href" in attrs:
+            items[attrs["id"]] = attrs
+    if meta and meta.group(1) in items:
+        return items[meta.group(1)]["href"]
+    for attrs in items.values():
+        if "cover-image" in (attrs.get("properties") or "").split():
+            return attrs["href"]
+    return None
+
+
 def _translated_export(title, chapters, export_dir):
     key = _norm(title)
     for chapter in chapters:
@@ -185,7 +200,7 @@ def press_rows(source, project, export_dir):
     return rows
 
 
-def build(source, project, output, selected, export_dir):
+def build(source, project, output, selected, export_dir, cover=False):
     if Path(output).suffix.lower() == ".docx":
         return build_docx(source, project, output, selected, export_dir)
     source = Path(source)
@@ -242,6 +257,9 @@ def build(source, project, output, selected, export_dir):
                 for ref in re.findall(r"url\(['\"]?([^'\")]+)", css):
                     if ":" not in ref:
                         used.add(posixpath.normpath(posixpath.join(posixpath.dirname(name), ref.partition("#")[0])))
+        cover_item = _cover_href(package["opf"]) if cover else None
+        if cover_item:
+            used.add(cover_item)
         media = [m for m in media if m[0] in used]
 
         manifest_lines = []
@@ -260,8 +278,11 @@ def build(source, project, output, selected, export_dir):
         add("nav.xhtml", "application/xhtml+xml", "nav")
         for href, _ in docs:
             spine_lines.append(f'<itemref idref="{add(href, "application/xhtml+xml")}"/>')
+        cover_id = None
         for rel, _, media_type in media:
-            add(rel, media_type)
+            item_id = add(rel, media_type, "cover-image" if rel == cover_item else "")
+            if rel == cover_item:
+                cover_id = item_id
 
         uid = re.search(r'unique-identifier="([^"]+)"', package["opf"])
         meta = re.search(r"<metadata\b.*?</metadata>", package["opf"], re.S)
@@ -269,10 +290,12 @@ def build(source, project, output, selected, export_dir):
         metadata = meta.group(0) if meta else '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Novel</dc:title></metadata>'
         metadata = re.sub(
             r"(<dc:title\b[^>]*>)([^<]*)(</dc:title>)",
-            lambda m: m.group(1) + "(Press) " + m.group(2) + m.group(3),
+            lambda m: m.group(1) + "(ID) " + m.group(2) + m.group(3),
             metadata,
             count=1,
         )
+        if cover_id:
+            metadata = metadata.replace("</metadata>", f'<meta name="cover" content="{cover_id}"/></metadata>')
         new_id = f"urn:uuid:{uuid.uuid4()}"
         if re.search(r"<dc:identifier\b", metadata):
             metadata = re.sub(
@@ -500,11 +523,12 @@ def main(argv):
     parser.add_argument("--project-dir", required=True)
     parser.add_argument("-o", "--output", required=True)
     parser.add_argument("--sections", default="")
+    parser.add_argument("--cover", action="store_true")
     parser.add_argument("--export-dir", default=None)
     args = parser.parse_args(argv)
     selected = {int(x) for x in args.sections.split(",") if x.strip()} or None
     export_dir = Path(args.export_dir) if args.export_dir else Path("temp") / "exports" / Path(args.source).stem
-    build(args.source, args.project_dir, args.output, selected, export_dir)
+    build(args.source, args.project_dir, args.output, selected, export_dir, cover=args.cover)
     print("Press selesai:", args.output, flush=True)
     return 0
 
