@@ -9,6 +9,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Inches, Pt, RGBColor
 
 from models.document import Document
+from reconstruction.docx_images import add_image
 
 BODY_FONT = "Cambria"
 HEADING_FONT = "Calibri"
@@ -128,6 +129,6 @@ def reconstruct_docx(document: Document, output_path):
         for name in images:
             blob = (document.metadata.get("docx_images") or {}).get(name)
             if blob:
-                target.add_run().add_picture(io.BytesIO(blob))
+                add_image(target, blob)
 
     out.save(output_path)

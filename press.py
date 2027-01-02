@@ -426,6 +426,7 @@ def build_docx(source, project, output, selected, export_dir):
     from docx import Document as DocxDocument
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Inches, Pt, RGBColor
+    from reconstruction.docx_images import add_image
     from reconstruction.docx_reconstructor import _is_css, _is_separator, _setup_styles
 
     source = Path(source)
@@ -499,7 +500,7 @@ def build_docx(source, project, output, selected, export_dir):
                 elif kind == "image":
                     para = doc.add_paragraph()
                     para.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    para.add_run().add_picture(BytesIO(block[1]))
+                    add_image(para, block[1])
 
                 if para is None:
                     continue
