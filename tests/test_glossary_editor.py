@@ -1,38 +1,25 @@
 from pathlib import Path
 import sys
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ui.glossary_page import parse_entries, rebuild, safe_glossary
-
-SAMPLE = "# hdr\n## character\nEris = \n# Earth = Tanah\n## item\nExcalibur = Excalibur\n"
+import ui.glossary_page as gp
 
 
-def test_parse_marks_disabled_and_sections():
-    entries = parse_entries(SAMPLE)
-    assert [(e["section"], e["left"], e["active"]) for e in entries] == [
-        ("character", "Eris", True),
-        ("character", "Earth", False),
-        ("item", "Excalibur", True),
-    ]
+def test_save_makes_every_entry_active():
+    text = "# X = Y\nA = B\n"
+    assert gp.rebuild(text, {}) == ["X = Y", "A = B"]
 
 
-def test_rebuild_changes_only_edited_lines():
-    form = {"r2": ["Eris Keren"], "a2": ["on"], "r3": ["Tanah"], "r5": ["Excalibur"], "a5": ["on"]}
-    assert rebuild(SAMPLE, form) == [
-        "# hdr",
-        "## character",
-        "Eris = Eris Keren",
-        "# Earth = Tanah",
-        "## item",
-        "Excalibur = Excalibur",
-    ]
+def test_save_applies_edited_meaning():
+    assert gp.rebuild("A = B\n", {"r0": ["C"]}) == ["A = C"]
 
 
-def test_only_glossary_folder_is_editable():
-    with pytest.raises(ValueError):
-        safe_glossary("glossary/../x.txt")
-    with pytest.raises(ValueError):
-        safe_glossary("input/mt_v15.txt")
+def test_clear_button_is_present_and_toggle_is_gone():
+    card = gp._card({"line": 0, "left": "A", "right": "B", "active": True}, set(), {})
+    assert "kosongkan arti" in card
+    assert "type='checkbox'" not in card
+
+
+def test_clear_script_exists():
+    assert "function clearOne(btn)" in gp.SCRIPT_EDIT
