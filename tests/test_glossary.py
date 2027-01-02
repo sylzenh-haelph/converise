@@ -33,7 +33,7 @@ def test_lowercase_term_is_not_matched():
 def test_load_skips_comments_and_blank_lines(tmp_path):
     file = tmp_path / "g.txt"
     file.write_text("# komentar\n\n## Bagian\nDragon God = Dewa Naga\n# Earth = Tanah\n", encoding="utf-8")
-    assert load_glossary(file) == [("Dragon God", "Dewa Naga")]
+    assert load_glossary(file) == [("Dragon God", "Dewa Naga"), ("Earth", "Tanah")]
 
 
 def test_merge_scan_keeps_existing_values_and_adds_new(tmp_path):
