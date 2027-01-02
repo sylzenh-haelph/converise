@@ -120,14 +120,20 @@ def _cover_href(opf):
     return None
 
 
-def _translated_export(title, chapters, export_dir):
-    key = _norm(title)
-    for chapter in chapters:
-        if _norm(chapter.get("title")) == key:
-            number = int(chapter["id"].split("_")[1])
-            path = Path(export_dir) / f"chapter-{number:02d}.epub"
-            if path.exists():
-                return path
+def _translated_export(section, chapters, export_dir):
+    # Dicocokkan lewat dokumen sumber, bukan judul: judul TOC dan judul bab bisa berbeda.
+    docs = list(section.get("docs", [])) if isinstance(section, dict) else []
+    if not docs:
+        return None
+    first = docs[0]
+    candidates = [c for c in chapters if first in c.get("docs", [])]
+    if not candidates:
+        candidates = [c for c in chapters if set(docs) & set(c.get("docs", []))]
+    for chapter in candidates:
+        number = int(chapter["id"].split("_")[1])
+        path = Path(export_dir) / f"chapter-{number:02d}.epub"
+        if path.exists():
+            return path
     return None
 
 
@@ -180,16 +186,39 @@ def _restore_images(translated, source):
     return result.encode("utf-8")
 
 
+def _chapters_with_docs(source, project):
+    # Daftar chapter ditambah dokumen sumbernya (hasil pemisahan bab yang sama dengan Forge).
+    items = _chapter_list(project)
+    by_id = {}
+    try:
+        from main import DocumentChapterSplitter, parse_document
+
+        document = parse_document(Path(source))
+        meta = document.metadata.get("epub", {})
+        spine_map = meta.get("paragraph_spine_map", {})
+        manifest = meta.get("manifest", {})
+        for chapter in DocumentChapterSplitter().split(document):
+            idrefs = {spine_map.get(p.id) for p in chapter.paragraphs} - {None}
+            by_id[chapter.chapter_id] = sorted(
+                manifest[i]["href"] for i in idrefs if i in manifest and manifest[i].get("href")
+            )
+    except Exception:
+        by_id = {}
+    for item in items:
+        item["docs"] = by_id.get(item["id"], [])
+    return items
+
+
 def press_rows(source, project, export_dir):
     source = Path(source)
     if source.suffix.lower() != ".epub" or not source.exists():
         return []
     with ZipFile(source) as archive:
         sections, _ = sections_of(archive)
-    chapters = _chapter_list(project)
+    chapters = _chapters_with_docs(source, project)
     rows = []
     for index, section in enumerate(sections, 1):
-        translated = _translated_export(section["title"], chapters, export_dir) is not None
+        translated = _translated_export(section, chapters, export_dir) is not None
         rows.append({
             "id": f"sec_{index:03d}",
             "title": section["title"],
@@ -213,7 +242,7 @@ def build(source, project, output, selected, export_dir, cover=False):
         invalid = [i for i in chosen if i < 1 or i > len(sections)]
         if invalid:
             raise ValueError(f"bagian tidak ada: {invalid}")
-        chapters = _chapter_list(project)
+        chapters = _chapters_with_docs(source, project)
         base = package["base"]
         docs = []
         nav = []
@@ -221,7 +250,7 @@ def build(source, project, output, selected, export_dir, cover=False):
             section = sections[index - 1]
             first = section["docs"][0]
             new_first = posixpath.join(base, first)
-            export = _translated_export(section["title"], chapters, export_dir)
+            export = _translated_export(section, chapters, export_dir)
             data = _restore_images(_translated_doc(export, new_first), _combined_body(archive, base, section["docs"])) if export is not None else None
             if data is not None:
                 docs.append((first, data))
@@ -439,7 +468,7 @@ def build_docx(source, project, output, selected, export_dir):
         invalid = [i for i in chosen if i < 1 or i > len(sections)]
         if invalid:
             raise ValueError(f"bagian tidak ada: {invalid}")
-        chapters = _chapter_list(project)
+        chapters = _chapters_with_docs(source, project)
         base = package["base"]
         doc = DocxDocument()
         _setup_styles(doc)
@@ -454,7 +483,7 @@ def build_docx(source, project, output, selected, export_dir):
         gap = False
         for index in chosen:
             section = sections[index - 1]
-            export = _translated_export(section["title"], chapters, export_dir)
+            export = _translated_export(section, chapters, export_dir)
             blocks = []
             if export is not None:
                 with ZipFile(export) as ex:
