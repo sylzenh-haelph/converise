@@ -128,6 +128,6 @@ def reconstruct_docx(document: Document, output_path):
         for name in images:
             blob = (document.metadata.get("docx_images") or {}).get(name)
             if blob:
-                target.add_run().add_picture(io.BytesIO(blob), width=Inches(5.5))
+                target.add_run().add_picture(io.BytesIO(blob))
 
     out.save(output_path)

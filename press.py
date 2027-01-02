@@ -499,7 +499,7 @@ def build_docx(source, project, output, selected, export_dir):
                 elif kind == "image":
                     para = doc.add_paragraph()
                     para.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    para.add_run().add_picture(BytesIO(block[1]), width=Inches(5.5))
+                    para.add_run().add_picture(BytesIO(block[1]))
 
                 if para is None:
                     continue

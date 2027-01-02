@@ -29,7 +29,7 @@ def restore_images(translated, source):
             continue
         position = sum(1 for end in source_closers if end <= match.start())
         alt = ALT_RE.search(match.group(0))
-        slots.append((position, src.group(1), alt.group(1) if alt else ""))
+        slots.append((position, src.group(1), match.group(0)))
     if not slots:
         return translated
 
@@ -39,11 +39,11 @@ def restore_images(translated, source):
     body_start = body.end() if body else 0
 
     inserts = []
-    for position, src, alt in slots:
+    for position, src, tag in slots:
         if src in existing:
             continue
         existing.add(src)
-        holder = f'<p class="img"><img src="{src}" alt="{alt}"/></p>'
+        holder = f'<p class="img">{tag}</p>'
         if position == 0 or not closers:
             at = body_start
         else:

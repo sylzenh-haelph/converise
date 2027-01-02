@@ -169,6 +169,8 @@ h1{font-size:2rem;line-height:1.15}
 .toast{position:fixed;left:12px;right:12px;bottom:84px;z-index:9;background:#1e2330;color:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 40px 12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:none;font-size:16px}
 .toast-x{position:absolute;top:4px;right:6px;background:none!important;border:none;color:#fff;font-size:22px;line-height:1;padding:4px 8px;width:auto}
 .endmark{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.9);border-radius:2px;z-index:2}
+table tr[data-id]{height:3.4em}
+table td{vertical-align:middle}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
 
@@ -1177,6 +1179,10 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
     notice = "" if rows else "<p class='muted'>Belum ada daftar chapter. Mode Terjemahkan akan memproses semua chapter yang terdeteksi.</p>"
     listing = "".join(f'<li><a href="/file/{url_quote(key)}">{html.escape(key)}</a></li>' for key in sorted(exports, key=lambda k: exports[k].stat().st_mtime, reverse=True) if not key.startswith("exports/"))
 
+    cover_sw = (
+        "<label class='switch'><input type='checkbox' name='cover' value='1' checked><span class='slider'></span><span>Sampul</span></label>"
+        "<p class='sub'>Pakai sampul asli dari metadata EPUB, bukan gambar pertama.</p>"
+    ) if mode == "press" else ""
     chunk_th = "" if mode == "press" else "<th>Chunk</th>"
     mode_inputs = "".join(
         f'<input type="radio" id="m-{key}" name="mode" value="{key}"'
@@ -1265,12 +1271,12 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
 <div class="seg">{mode_inputs}<span class="thumb"></span></div>
 <p class="muted" id="modehint">{html.escape(HINTS[mode])}</p>
 <div id='wsec'{rf_hidden}>
-<label class='switch'><input type='checkbox' name='workers' value='2'><span class='slider'></span><span>Paralel 2 chapter (lebih cepat, kuota bisa habis lebih cepat)</span></label>
+<label class='switch'><input type='checkbox' name='workers' value='2' checked><span class='slider'></span><span>Paralel</span></label>
+<p class='sub'>2 chapter bersamaan. Lebih cepat, tapi kuota bisa habis lebih cepat.</p>
 </div>
 <div id="outsec"{outsec_style}>
 <label>Format output</label>
 <div class="seg duo">{format_inputs}<span class="thumb"></span></div>
-<label class='switch'><input type='checkbox' name='cover' value='1'><span class='slider'></span><span>Pakai sampul asli dari metadata (Press)</span></label>
 <label>Nama file output</label>
 <input type="text" id="out_name" name="out_name" value="{html.escape(out_name)}" placeholder="kosong = otomatis" onkeydown="{NO_ENTER}">
 <p class="muted">Berlaku untuk file hasil penuh. Nama file ekspor per chapter tidak berubah.</p>
@@ -1290,15 +1296,16 @@ def page(selected="", choice="", message="", fmt="epub", mode="translate", out_n
 </div>
 {editor}
 <div id='rfresh'{rf_hidden}>
-<label class='switch'><input type='checkbox' name='retry_fresh' value='1'><span class='slider'></span><span>Terjemahkan ulang chapter yang dipilih (hapus progres lama)</span></label>
-<p class='muted'>Progres lama langsung dihapus, tanpa cadangan.</p>
+<label class='switch'><input type='checkbox' name='retry_fresh' value='1'><span class='slider'></span><span>Ulang</span></label>
+<p class='sub'>Hapus progres chapter yang dipilih, lalu terjemahkan ulang. Tanpa cadangan.</p>
 </div>
-<p><button type='submit' form='mainform' formaction='/delete-novel' class='danger' onclick='return confirm("Hapus progres, cache, dan hasil novel ini? File asli di HP tidak dihapus.") && guard(this)' title='Menghapus progres, cache, dan hasil; file asli tetap'>Hapus novel ini (temp saja)</button></p>
+<p class='sub'>Hapus progres, cache, dan hasil. File asli tetap ada.</p>
+<p><button type='submit' form='mainform' formaction='/delete-novel' class='danger' onclick='return confirm("Hapus progres, cache, dan hasil novel ini? File asli tetap ada.") && guard(this)' title='Menghapus progres, cache, dan hasil; file asli tetap'>Hapus novel</button></p>
 </details>
 {log_block}
 <section>
 <div class='rowbox head'><h3>Chapter</h3><span><button type='button' onclick='toggleAll(this)'>Pilih semua</button></span></div>
-{notice}
+{cover_sw}{notice}
 <table><tr><th></th><th>Judul</th><th>Status</th>{chunk_th}<th>File</th></tr>{table}</table>
 </section>
 </form>"""
