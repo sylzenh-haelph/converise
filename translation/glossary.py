@@ -21,13 +21,27 @@ def load_glossary(path):
 
     pairs = []
     aliases = []
+    section = ""
     for line in file.read_text(encoding="utf-8").splitlines():
         text = line.strip()
-        if not text or text.startswith("#") or " = " not in text:
+        if not text:
             continue
-        left, right = (part.strip() for part in text.split(" = ", 1))
-        if not left or not right:
+        if text.startswith("## "):
+            section = text[3:].strip().lower()
             continue
+        if text.startswith("#"):
+            # Komentar biasa tidak punya '='. Baris '# Nama = Arti' adalah entri aktif (tidak ada lagi nonaktif).
+            if entry_name(text) is None:
+                continue
+            text = text.lstrip("#").strip()
+        if "=" not in text:
+            continue
+        left, right = (part.strip() for part in text.split("=", 1))
+        if not left:
+            continue
+        if not right or section == "character":
+            # Arti kosong, dan nama karakter, dibiarkan seperti aslinya.
+            right = left
         if left.startswith("~"):
             aliases.append((left[1:].strip(), right))
         else:
@@ -251,7 +265,7 @@ def merge_scan_glossary(entries, path, title, translations=None):
     else:
         lines = [
             f"# Glosarium: {title}",
-            "# Isi bagian kanan (Indonesia). Kosong = belum diterjemahkan, tidak diterapkan.",
+            "# Isi bagian kanan (Indonesia). Kosong = tetap seperti aslinya, tidak diterjemahkan.",
             "",
         ]
 
@@ -325,7 +339,13 @@ def prune_unused_entries(glossary_path, chapter_sources, window=USAGE_WINDOW):
     active = {}
     for index, line in enumerate(lines):
         stripped = line.strip()
-        if not stripped or stripped.startswith(("#", "~")) or "=" not in stripped:
+        if not stripped or stripped.startswith("##") or stripped.startswith("~"):
+            continue
+        if stripped.startswith("#"):
+            if entry_name(stripped) is None:
+                continue
+            stripped = stripped.lstrip("#").strip()
+        if "=" not in stripped:
             continue
         left = stripped.split("=", 1)[0].strip()
         if left:
